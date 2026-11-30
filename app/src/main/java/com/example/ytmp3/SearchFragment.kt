@@ -66,6 +66,14 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
         get() = if (source == Searcher.Source.YOUTUBE) ytSection else musicSection
         set(v) { if (source == Searcher.Source.YOUTUBE) ytSection = v else musicSection = v }
     private var results: List<Searcher.Result> = emptyList()
+    /** 絞る前の検索結果(アーティストで絞っている時に「全部表示」へ戻すため) */
+    private var rawResults: List<Searcher.Result> = emptyList()
+    /** このアーティストの曲だけを出す(アーティストの「人気曲・曲を見る」や、アーティスト名で探した時) */
+    private var artistFilter: String? = null
+    /** 次の検索で使うアーティスト(openArtist から) */
+    private var pendingArtist: String? = null
+    /** 絞らずに全部出す(結果の上の行をタップで切り替え) */
+    private var showAllArtists = false
     /** YouTube の並び順 */
     private var sort = Searcher.Sort.RELEVANCE
     /** 並び順。人気順・新しい順はアプリ側で並べる(YouTube の人気順だけは YouTube 側) */
@@ -228,7 +236,15 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
             requireContext().getSystemService(InputMethodManager::class.java)?.showSoftInput(query, 0)
         }
         resultBar = view.findViewById(R.id.resultBar)
-        resultInfo = view.findViewById(R.id.resultInfo)
+        resultInfo = view.findViewById<TextView>(R.id.resultInfo).also { v ->
+            // アーティストで絞っている時: タップで「ほかの人も表示」⇔「この人だけ」
+            v.setOnClickListener {
+                if (artistFilter == null || browsing != null) return@setOnClickListener
+                showAllArtists = !showAllArtists
+                results = filterArtist(rawResults)
+                refreshList()
+            }
+        }
         sortButton = view.findViewById<com.google.android.material.button.MaterialButton>(R.id.sortButton).also { b ->
             b.setOnClickListener { showOrderMenu(it) }
         }
@@ -295,8 +311,14 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
         bar.visibility = if (hasResults && lastQuery.isNotBlank()) View.VISIBLE else View.GONE
         if (!hasResults) return
         val kind = if (source == Searcher.Source.YOUTUBE) "YouTube の" + section.labelFor(source) else section.label
+        val hidden = rawResults.size - results.size
         resultInfo?.text = browsing?.let { "$it · ${results.size} 件" }
-            ?: "「$lastQuery」の$kind · ${results.size} 件" + if (nextToken != null) "+" else ""
+            ?: artistFilter?.let { a ->
+                if (showAllArtists) "「$a」以外も表示中 · ${results.size} 件(タップで「$a」だけに)"
+                else "「$a」の$kind · ${results.size} 件" + (if (nextToken != null) "+" else "") +
+                    (if (hidden > 0) "(ほかの人 $hidden 件を隠しています。タップで表示)" else "")
+            }
+            ?: ("「$lastQuery」の$kind · ${results.size} 件" + if (nextToken != null) "+" else "")
         val cur = if (browsing != null) browseOrder else orderFor(source, section)
         sortButton?.visibility = View.VISIBLE
         sortButton?.text = orderLabel(cur).replace("🔥 ", "").replace("🆕 ", "")
@@ -337,6 +359,27 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
                 true
             }
         }.show()
+    }
+
+    private var emptyMoreRuns = 0
+
+    /** アーティスト名を比べる形に(大文字小文字・空白・記号・「- Topic」「Official」などを除く) */
+    private fun artistKey(s: String) = RadioBlend.normArtist(s)
+
+    /** そのアーティストの曲か(共演・feat. で名前が並んでいる時も、その中に入っていればよい) */
+    private fun byArtist(r: Searcher.Result, a: String): Boolean {
+        if (r.kind == Searcher.Kind.ARTIST || r.kind == Searcher.Kind.PLAYLIST) return true
+        val key = artistKey(a)
+        if (key.length < 2) return true
+        val parts = r.artist.split(Regex("[,、，&＆/／・]|\\s+(?:feat\\.?|ft\\.?|with|x|×)\\s+", RegexOption.IGNORE_CASE))
+            .map { artistKey(it) } + artistKey(r.artist)
+        return parts.any { it == key || (key.length >= 3 && it.contains(key)) }
+    }
+
+    private fun filterArtist(list: List<Searcher.Result>): List<Searcher.Result> {
+        val a = artistFilter ?: return list
+        if (showAllArtists) return list
+        return list.filter { byArtist(it, a) }
     }
 
     private var sourceToggle: MaterialButtonToggleGroup? = null
@@ -713,6 +756,7 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
 
     /** ランキング・ムードのプレイリスト一覧を結果欄に出す(タップで頭から試聴、右のボタンでまとめて追加) */
     private fun showBrowse(title: String, load: () -> List<Searcher.Result>) {
+        artistFilter = null
         // ランキングなどはネットの一覧なので、ライブラリを見ていたら YouTube Music に戻す
         if (libraryMode) sourceToggle?.check(R.id.srcMusic)
         hideKeyboard()
@@ -724,7 +768,7 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
         loading.visibility = View.VISIBLE
         idle.visibility = View.GONE
         query.setText("")
-        results = emptyList(); refreshList()
+        results = emptyList(); rawResults = emptyList(); refreshList()
         setBrowsing(title)
         searchJob = viewLifecycleOwner.lifecycleScope.launch {
             val r = runCatching { withContext(Dispatchers.IO) { load() } }
@@ -863,11 +907,16 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
             openLink(text)
             return
         }
+        val prevQuery = lastQuery
         lastQuery = text
         addHistory(text)
         hideSuggestions()
         hideKeyboard()
         if (libraryMode) { searchLibrary(text); return }
+        // 同じ言葉で探し直す時(並び順・種類の切り替え)は、アーティストの絞り込みを続ける
+        artistFilter = pendingArtist ?: artistFilter?.takeIf { text == prevQuery }
+        pendingArtist = null
+        showAllArtists = false
         searchJob?.cancel()
         moreJob?.cancel()
         topJob?.cancel()
@@ -902,7 +951,10 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
             loading.visibility = View.INVISIBLE
             r.onSuccess { page ->
                 val it = page.results
-                results = it
+                rawResults = it
+                results = filterArtist(it)
+                // 絞ると 1 件も残らない時は(名前の書き方の違いなど)、絞らずに出す
+                if (results.isEmpty() && it.isNotEmpty()) { artistFilter = null; results = it }
                 nextToken = page.token
                 refreshList()
                 // 上位の曲は先に再生 URL を取っておく。🔒 の曲は別の音源を先に探しておく
@@ -915,6 +967,11 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
                         val t = withContext(Dispatchers.IO) { Searcher.topSongs(text) }
                         if (t != null && lastQuery == text && source == src && section == sec) {
                             top = t
+                            // アーティスト名そのもので探した時は、その人の曲だけに絞る(下のほうに別の人が混ざらないように)
+                            if (artistFilter == null && artistKey(t.artist).let { k -> k.length >= 2 && k == artistKey(text) }) {
+                                artistFilter = t.artist
+                                filterArtist(rawResults).takeIf { f -> f.isNotEmpty() }?.let { f -> results = f } ?: run { artistFilter = null }
+                            }
                             refreshList()
                             Searcher.prefetch(t.songs, 3)
                         }
@@ -927,7 +984,7 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
             }
             r.onFailure {
                 if (it is kotlinx.coroutines.CancellationException) return@onFailure
-                results = emptyList()
+                results = emptyList(); rawResults = emptyList()
                 refreshList()
                 idle.visibility = View.VISIBLE
                 hint.text = "検索できませんでした\n${it.message?.lines()?.lastOrNull { l -> l.isNotBlank() } ?: ""}\n\n" +
@@ -947,13 +1004,17 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
         moreJob = viewLifecycleOwner.lifecycleScope.launch {
             val page = withContext(Dispatchers.IO) { Searcher.more(token, src, sec) }
             if (lastQuery != q || source != src || section != sec || sort != so) return@launch
-            val seen = results.map { it.url }.toHashSet()
-            val added = page.results.filter { seen.add(it.url) }
-            results = results + arrange(added, clientOrder(src, sec))
+            val seen = rawResults.map { it.url }.toHashSet()
+            val added = arrange(page.results.filter { seen.add(it.url) }, clientOrder(src, sec))
+            rawResults = rawResults + added
+            val shown = filterArtist(added)
+            results = results + shown
             // 新しい曲が無ければそこで終わり(同じ鍵で無限に読まないように)
             nextToken = if (added.isEmpty()) null else page.token
             loadingMore = false
             refreshList()
+            // 絞ったせいで 1 件も増えなかった時は、続けて次を読む(スクロールしても増えずに止まらないように。3 回まで)
+            if (shown.isEmpty() && nextToken != null && emptyMoreRuns++ < 3) loadMore() else if (shown.isNotEmpty()) emptyMoreRuns = 0
         }
     }
 
@@ -975,7 +1036,7 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
     private fun goIdle() {
         searchJob?.cancel(); moreJob?.cancel(); topJob?.cancel()
         query.setText("")
-        results = emptyList(); lastQuery = ""; nextToken = null; loadingMore = false
+        results = emptyList(); rawResults = emptyList(); lastQuery = ""; nextToken = null; loadingMore = false
         top = null
         loading.visibility = View.INVISIBLE
         refreshList()
@@ -1133,6 +1194,8 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
 
     /** アーティスト・チャンネルを開く: その名前で曲(人気曲が上に出る)・アルバム・動画などを探す */
     private fun openArtist(r: Searcher.Result, sec: Searcher.Section) {
+        // このアーティストの曲・動画・アルバムだけを出す
+        pendingArtist = r.title
         section = sec
         buildChips()
         query.setText(r.title)
