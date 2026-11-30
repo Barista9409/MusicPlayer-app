@@ -40,8 +40,13 @@ object Changelog {
         if (idx < 0) return list.take(1)
         val from = c.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("changelog_from", null)
         val end = if (version == AppUpdater.currentName(c)) list.indexOfFirst { it.first == from }.takeIf { it > idx } else null
-        return list.subList(idx, end ?: idx + 1)
+        // 安定版(x.y.0)は、前の安定版より後の開発版の変更点もまとめて(安定版の行は「安定版をお届けします」だけのため)
+        val stableEnd = if (isStable(version)) (idx + 1 until list.size).firstOrNull { isStable(list[it].first) } ?: list.size else null
+        return list.subList(idx, maxOf(end ?: idx + 1, stableEnd ?: 0))
     }
+
+    /** x.y.0 の形 = 安定版 */
+    fun isStable(v: String) = Regex("\\d+\\.\\d+\\.0").matches(v)
 
     fun format(items: List<Pair<String, List<String>>>): String =
         items.joinToString("\n\n") { (v, lines) -> "v$v\n" + lines.joinToString("\n") { "・$it" } }
