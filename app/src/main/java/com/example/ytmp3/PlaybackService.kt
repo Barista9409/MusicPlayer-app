@@ -213,7 +213,8 @@ class PlaybackService : MediaLibraryService() {
                 val curLib = player.currentMediaItem
                 if (VideoMediaSourceFactory.isVideo(curLib) && curLib != null) {
                     val t = curLib.mediaId.toLongOrNull()?.let { Repository.track(it) }
-                    if (t != null && t.uri != t.videoUri && !Repository.isMissing(t.id)) {
+                    // 端末に音声ファイルがある曲、または ☁ オンラインの曲(ネットの音声で続ける)
+                    if (t != null && ((t.uri != t.videoUri && !Repository.isMissing(t.id)) || Repository.isOnline(t.id))) {
                         val idx = player.currentMediaItemIndex
                         val pos = player.currentPosition
                         player.replaceMediaItem(idx, t.toMediaItem())
@@ -321,6 +322,26 @@ class PlaybackService : MediaLibraryService() {
                         waited += 5_000
                         tickHandler.postDelayed(r, 5_000)
                         return@Runnable
+                    }
+                    // 動画で止まった時は、別の音源を探したり次の曲へ進めたりせず、同じ曲の音声に戻して続ける
+                    // (別の音源は曲名で探すので違う曲を拾うことがあり、「勝手に違う曲になる」ことがあったため)
+                    val curItem = player.currentMediaItem
+                    if (VideoMediaSourceFactory.isVideo(curItem) && curItem != null) {
+                        val idx = player.currentMediaItemIndex
+                        val t = curItem.mediaId.toLongOrNull()?.let { Repository.track(it) }
+                        val audio = when {
+                            t != null && Net.canPlayNow(t) -> t.toMediaItem()
+                            vid != null -> PlayerConnection.audioOnly(curItem, vid)
+                            else -> null
+                        }
+                        if (audio != null) {
+                            ErrorLog.add("読み込み待ち", "動画が 15 秒動かないので、同じ曲の音声に戻しました · ${describe(player)}")
+                            player.replaceMediaItem(idx, audio)
+                            player.seekTo(idx, pos)
+                            player.prepare()
+                            player.play()
+                            return@Runnable
+                        }
                     }
                     val n = (stuckTries[id] ?: 0) + 1
                     stuckTries[id] = n
