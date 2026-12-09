@@ -246,10 +246,10 @@ class PlaybackService : MediaLibraryService() {
                                     Searcher.Result(Searcher.Kind.VIDEO, v, "https://www.youtube.com/watch?v=$v",
                                         m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), 0, m.artworkUri?.toString()), s)
                                 else PlayerConnection.audioOnly(cur, v)
+                                // 取り直している間に別の曲へ移っていたら、差し替えるだけで戻さない
+                                val wasCurrent = idx == player.currentMediaItemIndex
                                 player.replaceMediaItem(idx, next)
-                                player.seekTo(idx, pos)
-                                player.prepare()
-                                player.play()
+                                if (wasCurrent) { player.seekTo(idx, pos); player.prepare(); player.play() }
                             }
                         } else {
                             player.replaceMediaItem(idx, PlayerConnection.audioOnly(cur, v))
@@ -614,10 +614,9 @@ class PlaybackService : MediaLibraryService() {
             val next = PlayerConnection.streamItem(Searcher.Result(Searcher.Kind.SONG, alt, "https://music.youtube.com/watch?v=$alt",
                 title, m.artist?.toString().orEmpty(), 0, m.artworkUri?.toString()))
                 .buildUpon().setMediaMetadata(m).build()
+            val wasCurrent = idx == p.currentMediaItemIndex
             p.replaceMediaItem(idx, next)
-            p.seekTo(idx, 0)
-            p.prepare()
-            p.play()
+            if (wasCurrent) { p.seekTo(idx, 0); p.prepare(); p.play() }
         }
         return true
     }

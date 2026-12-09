@@ -170,10 +170,14 @@ class PlayerConnection(private val context: Context, private val onReady: (Media
 
     private fun replaceAt(index: Int, item: MediaItem) {
         val c = controller ?: return
-        val pos = if (index == c.currentMediaItemIndex) c.currentPosition else 0L
+        // 今の曲かどうかは、差し替える「前」に見ておく。差し替えは中で「足してから消す」になるので、
+        // シャッフル中は消した瞬間にシャッフル順の次の曲へ移ってしまい、後から見ると別の曲になっている
+        // (動画にしたら勝手に違う曲になる原因だった)
+        val wasCurrent = index == c.currentMediaItemIndex
+        val pos = if (wasCurrent) c.currentPosition else 0L
         val playing = c.playWhenReady
         c.replaceMediaItem(index, item)
-        if (index == c.currentMediaItemIndex) { c.seekTo(index, pos); if (playing) c.play() }
+        if (wasCurrent) { c.seekTo(index, pos); if (playing) c.play() }
     }
 
     /** 今の曲の次に再生 */
