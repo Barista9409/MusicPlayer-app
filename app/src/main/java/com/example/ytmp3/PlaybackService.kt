@@ -499,6 +499,8 @@ class PlaybackService : MediaLibraryService() {
         updateButtons()
         // アプリで ♡ を切り替えた時も通知のボタンに反映
         serviceScope.launch { Liked.list.collect { updateButtons() } }
+        // 再生中のプレイリストに曲が足されたら、再生キューにもすぐ足す
+        serviceScope.launch { Repository.playlists.collect { syncPlayingPlaylist(it) } }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -807,6 +809,26 @@ class PlaybackService : MediaLibraryService() {
             p.replaceMediaItem(i, cur.buildUpon()
                 .setMediaMetadata(cur.mediaMetadata.buildUpon().setArtworkUri(uri).build()).build())
         }
+    }
+
+    /**
+     * 再生中のプレイリスト(プレイリストから再生を始めた時)に新しく足された曲を、再生キューにも足す。
+     * 足す場所は、キューの中でそのプレイリストの最後の曲の後ろ(ラジオで足した曲より前)
+     */
+    private fun syncPlayingPlaylist(lists: List<Playlist>) {
+        val p = session?.player ?: return
+        val ref = PlayLog.current?.takeIf { it.kind == PlayLog.Kind.PLAYLIST } ?: return
+        val pl = lists.firstOrNull { it.id.toString() == ref.key } ?: return
+        if (p.mediaItemCount == 0) return
+        val ctx = PlayLog.ctxIds
+        val inQueue = (0 until p.mediaItemCount).map { p.getMediaItemAt(it).mediaId }.toSet()
+        // まだキューに無く、再生を始めた時にも無かった曲だけ(外した曲を勝手に戻さないように)
+        val added = pl.trackIds.filter { id -> id.toString() !in inQueue && id.toString() !in ctx }
+            .mapNotNull { Repository.track(it) }.filter { Net.canPlayNow(it) }
+        if (added.isEmpty()) return
+        val lastOfList = (0 until p.mediaItemCount).lastOrNull { p.getMediaItemAt(it).mediaId in ctx } ?: (p.mediaItemCount - 1)
+        p.addMediaItems(lastOfList + 1, added.map { it.toMediaItem() })
+        PlayLog.ctxIds = ctx + added.map { it.id.toString() }
     }
 
     private fun saveQueue(p: Player) {
