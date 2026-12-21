@@ -19,6 +19,9 @@ class PlaybackService : MediaLibraryService() {
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     /** アラーム開始前のメディア音量(止めたら戻す) */
     private var savedStreamVolume = -1
+    /** アラームを鳴らす前のリピート・シャッフル(止めたら戻す。-1 = 覚えていない) */
+    private var savedRepeat = -1
+    private var savedShuffle = false
     /** テスト再生中(スヌーズしても予定を作らない) */
     private var testing = false
 
@@ -970,6 +973,8 @@ class PlaybackService : MediaLibraryService() {
 
         val p = session?.player ?: return
         SleepTimer.cancel()
+        // 鳴らす前のリピート・シャッフルを覚えておき、止めたら戻す(アラームの設定がふだんの再生に残らないように)
+        if (savedRepeat < 0) { savedRepeat = p.repeatMode; savedShuffle = p.shuffleModeEnabled }
         // ライブラリ全体はシャッフル、プレイリストは順番どおり
         val tracks = alarm.tracks().let { if (alarm.target == AlarmTarget.LIBRARY) it.shuffled() else it }
         if (tracks.isEmpty()) {
@@ -1008,7 +1013,10 @@ class PlaybackService : MediaLibraryService() {
     private fun stopAlarm() {
         ringing.value = null
         handler.removeCallbacksAndMessages(null)
-        session?.player?.let { it.pause(); it.volume = 1f }
+        session?.player?.let {
+            it.pause(); it.volume = 1f
+            if (savedRepeat >= 0) { it.repeatMode = savedRepeat; it.shuffleModeEnabled = savedShuffle; savedRepeat = -1 }
+        }
         if (savedStreamVolume >= 0) {
             val am = getSystemService(android.media.AudioManager::class.java)
             runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, savedStreamVolume, 0) }

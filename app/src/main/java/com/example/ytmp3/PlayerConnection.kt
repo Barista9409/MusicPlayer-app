@@ -64,13 +64,28 @@ class PlayerConnection(private val context: Context, private val onReady: (Media
         if (skipped > 0) Toast.makeText(context, "今は再生できない $skipped 曲をとばします" + Net.reason().let { if (it.isNotEmpty()) "($it)" else "" }, Toast.LENGTH_SHORT).show()
         StreamDownload.previewList = null
         // ホームの「最近再生したもの」用に、どこから聴いたかを覚えておく
-        PlayLog.setCurrent(ref ?: PlayLog.infer(playable), playable.map { it.id.toString() })
+        val ctx = ref ?: PlayLog.infer(playable)
+        PlayLog.setCurrent(ctx, playable.map { it.id.toString() })
         c.shuffleModeEnabled = shuffle
+        applyRepeat(c, playlist = ctx?.kind == PlayLog.Kind.PLAYLIST)
         val start = if (shuffle && index == 0) playable.indices.random()
         else playable.indexOfFirst { it.id == target?.id }.coerceAtLeast(0)
         c.setMediaItems(playable.map { it.toMediaItem() }, start.coerceIn(playable.indices), 0L)
         c.prepare()
         c.play()
+    }
+
+    /**
+     * 新しく再生を始める時のリピート: プレイリストは全曲ループ。それ以外は、1 曲リピートが残っていたら解除
+     * (1 曲リピートは今の 1 曲のための設定なので、別のものを流し始めたら持ち越さない)
+     */
+    private fun applyRepeat(c: MediaController, playlist: Boolean) {
+        val want = when {
+            playlist -> Player.REPEAT_MODE_ALL
+            c.repeatMode == Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_OFF
+            else -> c.repeatMode
+        }
+        if (c.repeatMode != want) c.repeatMode = want
     }
 
     /** ライブラリの曲と試聴曲を混ぜたキューをそのまま再生(ミックス用) */
@@ -80,6 +95,7 @@ class PlayerConnection(private val context: Context, private val onReady: (Media
         StreamDownload.previewList = null
         PlayLog.setCurrent(ref, items.map { it.mediaId })
         c.shuffleModeEnabled = false
+        applyRepeat(c, playlist = false)
         c.setMediaItems(items, 0, 0L)
         c.prepare()
         c.play()
@@ -107,6 +123,7 @@ class PlayerConnection(private val context: Context, private val onReady: (Media
         PlayLog.setCurrent(ref ?: list?.let { PlayLog.streamRef(it) }, items.map { it.mediaId })
         val start = playable.indexOf(target).coerceAtLeast(0)
         c.shuffleModeEnabled = false
+        applyRepeat(c, playlist = false)
         c.setMediaItems(items, start, 0L)
         c.prepare()
         c.play()
@@ -124,6 +141,7 @@ class PlayerConnection(private val context: Context, private val onReady: (Media
         StreamDownload.previewList = null
         PlayLog.setCurrent(null, emptyList())
         c.shuffleModeEnabled = false
+        applyRepeat(c, playlist = false)
         c.setMediaItems(items, start, 0L)
         c.prepare()
         c.play()
