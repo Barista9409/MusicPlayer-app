@@ -22,8 +22,8 @@ android {
         applicationId = "com.example.ytmp3"
         minSdk = 29
         targetSdk = 34
-        versionCode = 353
-        versionName = "10.66.1"
+        versionCode = 354
+        versionName = "10.66.2"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -66,6 +66,9 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        // NewPipe Extractor などの部品が、このアプリより新しい Kotlin で作られていても読めるようにする
+        // (毎日の自動更新で新しい版が入った時に、組み立てが止まらないように)
+        freeCompilerArgs += listOf("-Xskip-metadata-version-check")
     }
 
     // youtubedl-android は同梱のネイティブ実行ファイルを展開して使うため必須
