@@ -105,6 +105,42 @@ class TrackActions(private val activity: AppCompatActivity) {
     /** (動画 ID, 「曲名 - アーティスト」) で共有。skipped = 含められなかった曲の数 */
     fun shareIds(name: String, kind: Share.Kind, pairs: List<Pair<String, String>>, skipped: Int = 0) {
         if (pairs.isEmpty()) { toast("共有できる曲がありません(端末に入れた曲は共有できません)"); return }
+        // だれに送るかを選ぶ: このアプリを使っている人 / 使っていない人(YouTube のふつうのリンク)
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("だれに送りますか?")
+            .setItems(arrayOf(
+                "MusicPlayer を使っている人\n(アプリで開いて、そのまま追加できる)",
+                "MusicPlayer を使っていない人\n(YouTube のふつうのリンク。だれでも開ける)",
+            )) { _, which ->
+                if (which == 0) shareAppLink(name, kind, pairs, skipped)
+                else shareYouTubeLink(name, kind, pairs, skipped)
+            }
+            .setNegativeButton("キャンセル", null)
+            .show()
+    }
+
+    /**
+     * YouTube のふつうのリンクで共有(このアプリを持っていない人向け)。
+     * 1 曲なら その曲のリンク、2 曲以上なら YouTube の「その場で作られるプレイリスト」のリンク(watch_videos。50 曲まで)
+     */
+    private fun shareYouTubeLink(name: String, kind: Share.Kind, pairs: List<Pair<String, String>>, skipped: Int) {
+        val ids = pairs.map { it.first }
+        val link = if (ids.size == 1) "https://www.youtube.com/watch?v=${ids[0]}"
+            else "https://www.youtube.com/watch_videos?video_ids=" + ids.take(YT_LIST_MAX).joinToString(",")
+        val notes = listOfNotNull(
+            if (skipped > 0) "端末に入れた $skipped 曲は含めません" else null,
+            if (ids.size > YT_LIST_MAX) "YouTube のリンクは $YT_LIST_MAX 曲までなので、最初の $YT_LIST_MAX 曲を共有します" else null,
+        )
+        if (notes.isNotEmpty()) toast(notes.joinToString("。"))
+        val title = if (ids.size == 1) "🎵 ${pairs[0].second.ifBlank { name }}" else "🎵 ${kind.label}「$name」(${minOf(ids.size, YT_LIST_MAX)} 曲)"
+        activity.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, link)
+            .putExtra(android.content.Intent.EXTRA_TITLE, title)
+            .putExtra(android.content.Intent.EXTRA_SUBJECT, title), "共有"))
+    }
+
+    /** このアプリを使っている人向けの共有リンク(アプリで開いて追加できる) */
+    private fun shareAppLink(name: String, kind: Share.Kind, pairs: List<Pair<String, String>>, skipped: Int) {
         val p = Share.Payload(kind, name, pairs.map { it.first })
         val note = if (skipped > 0) "(端末に入れた $skipped 曲は相手が聴けないので含めません)" else ""
         fun sendLink() {
@@ -137,6 +173,8 @@ class TrackActions(private val activity: AppCompatActivity) {
             }
             .show()
     }
+
+    private companion object { const val YT_LIST_MAX = 50 }
 
     /**
      * プレイリストを削除: 「プレイリストだけ」か「曲もライブラリから」を選ぶ。
