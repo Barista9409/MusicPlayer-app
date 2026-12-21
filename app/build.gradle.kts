@@ -22,8 +22,8 @@ android {
         applicationId = "com.example.ytmp3"
         minSdk = 29
         targetSdk = 34
-        versionCode = 354
-        versionName = "10.66.2"
+        versionCode = 355
+        versionName = "10.67.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
