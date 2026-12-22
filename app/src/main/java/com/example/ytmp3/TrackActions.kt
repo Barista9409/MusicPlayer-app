@@ -105,16 +105,67 @@ class TrackActions(private val activity: AppCompatActivity) {
     /** (動画 ID, 「曲名 - アーティスト」) で共有。skipped = 含められなかった曲の数 */
     fun shareIds(name: String, kind: Share.Kind, pairs: List<Pair<String, String>>, skipped: Int = 0) {
         if (pairs.isEmpty()) { toast("共有できる曲がありません(端末に入れた曲は共有できません)"); return }
-        // だれに送るかを選ぶ: このアプリを使っている人 / 使っていない人(YouTube のふつうのリンク)
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("だれに送りますか?")
-            .setItems(arrayOf(
-                "MusicPlayer を使っている人\n(アプリで開いて、そのまま追加できる)",
-                "MusicPlayer を使っていない人\n(YouTube のふつうのリンク。だれでも開ける)",
-            )) { _, which ->
-                if (which == 0) shareAppLink(name, kind, pairs, skipped)
-                else shareYouTubeLink(name, kind, pairs, skipped)
+        // どちらのリンクで送るかを、色付きの大きなボタン 2 つで選ぶ
+        // (アプリ用のリンク = MusicPlayer を使っている人に / YouTube のリンク = だれでも開ける)
+        var dialog: androidx.appcompat.app.AlertDialog? = null
+        val d = activity.resources.displayMetrics.density
+        val box = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())
+        }
+        fun choice(icon: Int, title: String, sub: String, bgAttr: Int, fgAttr: Int, onPick: () -> Unit) {
+            val bg = com.google.android.material.color.MaterialColors.getColor(box, bgAttr)
+            val fg = com.google.android.material.color.MaterialColors.getColor(box, fgAttr)
+            val card = com.google.android.material.card.MaterialCardView(activity).apply {
+                setCardBackgroundColor(bg)
+                radius = 20 * d
+                cardElevation = 0f
+                strokeWidth = 0
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { dialog?.dismiss(); onPick() }
             }
+            val row = android.widget.LinearLayout(activity).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding((18 * d).toInt(), (16 * d).toInt(), (18 * d).toInt(), (16 * d).toInt())
+            }
+            row.addView(android.widget.ImageView(activity).apply {
+                setImageResource(icon)
+                setColorFilter(fg)
+            }, android.widget.LinearLayout.LayoutParams((28 * d).toInt(), (28 * d).toInt()))
+            val texts = android.widget.LinearLayout(activity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding((16 * d).toInt(), 0, 0, 0)
+            }
+            texts.addView(android.widget.TextView(activity).apply {
+                text = title
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
+                setTextColor(fg)
+            })
+            texts.addView(android.widget.TextView(activity).apply {
+                text = sub
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                setTextColor(fg)
+                alpha = 0.8f
+            })
+            row.addView(texts)
+            card.addView(row)
+            box.addView(card, android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (12 * d).toInt() })
+        }
+        choice(R.drawable.ic_music, "アプリで開くリンク", "MusicPlayer を使っている人に",
+            com.google.android.material.R.attr.colorPrimaryContainer, com.google.android.material.R.attr.colorOnPrimaryContainer) {
+            shareAppLink(name, kind, pairs, skipped)
+        }
+        choice(R.drawable.ic_play, "YouTube のリンク", "だれでも開けます",
+            com.google.android.material.R.attr.colorTertiaryContainer, com.google.android.material.R.attr.colorOnTertiaryContainer) {
+            shareYouTubeLink(name, kind, pairs, skipped)
+        }
+        dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle("共有のしかた")
+            .setView(box)
             .setNegativeButton("キャンセル", null)
             .show()
     }
