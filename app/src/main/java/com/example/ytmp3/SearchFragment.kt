@@ -72,6 +72,9 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
     private var artistFilter: String? = null
     /** 次の検索で使うアーティスト(openArtist から) */
     private var pendingArtist: String? = null
+    /** 絞り込むアーティストの ID(UC…)。分かっている時は名前ではなく ID で比べる(書き方の違い・同じ名前の別の人に左右されない) */
+    private var artistFilterId: String? = null
+    private var pendingArtistId: String? = null
     /** 絞らずに全部出す(結果の上の行をタップで切り替え) */
     private var showAllArtists = false
     /** YouTube の並び順 */
@@ -369,6 +372,9 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
     /** そのアーティストの曲か(共演・feat. で名前が並んでいる時も、その中に入っていればよい) */
     private fun byArtist(r: Searcher.Result, a: String): Boolean {
         if (r.kind == Searcher.Kind.ARTIST || r.kind == Searcher.Kind.PLAYLIST) return true
+        // アーティストの ID が両方分かれば、ID で決める(名前の書き方の違いや、同じ名前の別の人に左右されない)
+        val id = artistFilterId
+        if (id != null && r.artistIds.isNotEmpty()) return id in r.artistIds
         val key = artistKey(a)
         if (key.length < 2) return true
         val parts = r.artist.split(Regex("[,、，&＆/／・]|\\s+(?:feat\\.?|ft\\.?|with|x|×)\\s+", RegexOption.IGNORE_CASE))
@@ -756,7 +762,7 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
 
     /** ランキング・ムードのプレイリスト一覧を結果欄に出す(タップで頭から試聴、右のボタンでまとめて追加) */
     private fun showBrowse(title: String, load: () -> List<Searcher.Result>) {
-        artistFilter = null
+        artistFilter = null; artistFilterId = null
         // ランキングなどはネットの一覧なので、ライブラリを見ていたら YouTube Music に戻す
         if (libraryMode) sourceToggle?.check(R.id.srcMusic)
         hideKeyboard()
@@ -914,8 +920,11 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
         hideKeyboard()
         if (libraryMode) { searchLibrary(text); return }
         // 同じ言葉で探し直す時(並び順・種類の切り替え)は、アーティストの絞り込みを続ける
-        artistFilter = pendingArtist ?: artistFilter?.takeIf { text == prevQuery }
+        val keep = pendingArtist == null && text == prevQuery
+        artistFilter = pendingArtist ?: artistFilter?.takeIf { keep }
+        artistFilterId = pendingArtistId ?: artistFilterId?.takeIf { keep }
         pendingArtist = null
+        pendingArtistId = null
         showAllArtists = false
         searchJob?.cancel()
         moreJob?.cancel()
@@ -954,7 +963,7 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
                 rawResults = it
                 results = filterArtist(it)
                 // 絞ると 1 件も残らない時は(名前の書き方の違いなど)、絞らずに出す
-                if (results.isEmpty() && it.isNotEmpty()) { artistFilter = null; results = it }
+                if (results.isEmpty() && it.isNotEmpty()) { artistFilter = null; artistFilterId = null; results = it }
                 nextToken = page.token
                 refreshList()
                 // 上位の曲は先に再生 URL を取っておく。🔒 の曲は別の音源を先に探しておく
@@ -970,7 +979,8 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
                             // アーティスト名そのもので探した時は、その人の曲だけに絞る(下のほうに別の人が混ざらないように)
                             if (artistFilter == null && artistKey(t.artist).let { k -> k.length >= 2 && k == artistKey(text) }) {
                                 artistFilter = t.artist
-                                filterArtist(rawResults).takeIf { f -> f.isNotEmpty() }?.let { f -> results = f } ?: run { artistFilter = null }
+                                artistFilterId = t.artistId.takeIf { it.startsWith("UC") }
+                                filterArtist(rawResults).takeIf { f -> f.isNotEmpty() }?.let { f -> results = f } ?: run { artistFilter = null; artistFilterId = null }
                             }
                             refreshList()
                             Searcher.prefetch(t.songs, 3)
@@ -1196,6 +1206,7 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
     private fun openArtist(r: Searcher.Result, sec: Searcher.Section) {
         // このアーティストの曲・動画・アルバムだけを出す
         pendingArtist = r.title
+        pendingArtistId = r.id.takeIf { it.startsWith("UC") }
         section = sec
         buildChips()
         query.setText(r.title)

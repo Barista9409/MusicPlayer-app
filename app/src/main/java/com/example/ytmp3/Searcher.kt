@@ -39,6 +39,8 @@ object Searcher {
         val restricted: Boolean = false,
         /** YouTube Music での種類(MUSIC_VIDEO_TYPE_ATV = 音源・静止画 / OMV・UGC など = 動画)。分からなければ空 */
         val videoType: String = "",
+        /** アーティスト(チャンネル)の ID(UC…)。曲の行のアーティスト名のリンクから。分からなければ空 */
+        val artistIds: List<String> = emptyList(),
     ) {
         val isList get() = kind == Kind.ALBUM || kind == Kind.PLAYLIST
         val isArtist get() = kind == Kind.ARTIST

@@ -533,6 +533,15 @@ object InnerTube {
         return Page(items.mapNotNull { parseMusicItem(it, section) }.distinctBy { it.url }, findContinuation(res))
     }
 
+    /** runs の中のアーティスト・チャンネルへのリンク(UC…)を集める */
+    private fun channelIdsIn(runs: JSONArray?): List<String> {
+        runs ?: return emptyList()
+        return (0 until runs.length()).mapNotNull { i ->
+            runs.optJSONObject(i)?.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
+                ?.optString("browseId")?.takeIf { it.startsWith("UC") }
+        }.distinct()
+    }
+
     private fun parseMusicItem(o: JSONObject, section: Searcher.Section): Searcher.Result? {
         val cols = o.optJSONArray("flexColumns") ?: return null
         fun colRuns(i: Int): JSONArray? = cols.optJSONObject(i)
@@ -582,8 +591,10 @@ object InnerTube {
         val restricted = (kind == Searcher.Kind.SONG || kind == Searcher.Kind.VIDEO) &&
             o.optString("musicItemRendererDisplayPolicy") == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT"
         if (restricted) Searcher.markRestricted(id)
+        // アーティスト名のリンク(2 列目以降)から、アーティストの ID(同じ名前の別の人と見分けるため)
+        val artistIds = (1 until cols.length()).flatMap { channelIdsIn(colRuns(it)) }.distinct()
         return Searcher.Result(kind, id, url, title, artist, parseDuration(time), thumb, viewPart?.let { parseCount(it) } ?: 0L, released,
-            restricted = restricted)
+            restricted = restricted, artistIds = artistIds)
     }
 
     // ───────── アルバム・プレイリストの曲 ─────────
@@ -991,7 +1002,7 @@ object InnerTube {
 
     // ───────── アーティストの人気曲 ─────────
 
-    data class TopSongs(val artist: String, val songs: List<Searcher.Result>)
+    data class TopSongs(val artist: String, val songs: List<Searcher.Result>, val artistId: String = "")
 
     /** 検索語とアーティスト名が一致したら、アーティストページの「人気曲」を返す */
     fun artistTopSongs(query: String): TopSongs? {
@@ -1021,7 +1032,7 @@ object InnerTube {
         val songs = rows.mapNotNull { parseMusicItem(it, Searcher.Section.SONGS) }
             .map { if (it.artist.isBlank() || isViewText(it.artist)) it.copy(artist = hit.first) else it }
             .distinctBy { it.id }
-        return if (songs.isEmpty()) null else TopSongs(hit.first, songs)
+        return if (songs.isEmpty()) null else TopSongs(hit.first, songs, hit.second)
     }
 
     /**
@@ -1146,15 +1157,15 @@ object InnerTube {
         return items.mapNotNull { v ->
             val id = v.optString("videoId").takeIf { it.length == 11 } ?: return@mapNotNull null
             val title = v.optJSONObject("title")?.optJSONArray("runs")?.let { runsText(it) }.orEmpty().ifBlank { return@mapNotNull null }
-            val artist = (v.optJSONObject("ownerText") ?: v.optJSONObject("longBylineText"))
-                ?.optJSONArray("runs")?.let { runsText(it) }.orEmpty()
+            val ownerRuns = (v.optJSONObject("ownerText") ?: v.optJSONObject("longBylineText"))?.optJSONArray("runs")
+            val artist = ownerRuns?.let { runsText(it) }.orEmpty()
             val len = v.optJSONObject("lengthText")?.optString("simpleText")
             val views = textOf(v.optJSONObject("viewCountText"))?.let { parseCount(it) }
                 ?: textOf(v.optJSONObject("shortViewCountText"))?.let { parseCount(it) } ?: 0L
             val ago = textOf(v.optJSONObject("publishedTimeText"))?.let { parseAgo(it) }
             Searcher.Result(Searcher.Kind.VIDEO, id, "https://www.youtube.com/watch?v=$id", title,
                 artist.removeSuffix(" - Topic"), parseDuration(len), "https://i.ytimg.com/vi/$id/hqdefault.jpg", views,
-                ago?.let { System.currentTimeMillis() - it } ?: 0L)
+                ago?.let { System.currentTimeMillis() - it } ?: 0L, artistIds = channelIdsIn(ownerRuns))
         }
     }
 
