@@ -362,7 +362,7 @@ class HomeFragment : Fragment(R.layout.fragment_home), androidx.media3.common.Pl
             ChartSongs.refresh(requireContext())
             val hits = ChartSongs.fresh().take(30)
             if (hits.isNotEmpty()) {
-                header("いま人気の曲", "日本の週間ランキングから、まだ聴いていない曲", action = "▶ 全部試聴" to { main.player.playSearch(hits, 0) },
+                header("今週の急上昇", "ここ数日で人気が伸びている曲(日本)から、まだ聴いていない曲", action = "▶ 全部試聴" to { main.player.playSearch(hits, 0) },
                     loading = ChartSongs.loading.value,
                     refresh = {
                         hScroll.remove("chart") // 取り直したら左端から

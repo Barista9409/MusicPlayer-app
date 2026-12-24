@@ -10,8 +10,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * ホームの「いま人気の曲」: YouTube Music の日本の週間ランキング(上位 100 曲)。
- * ランキングは週 1 回しか変わらないので、取った結果は 6 時間覚えておく(ホームを開くたびに通信しない)。
+ * ホームの「今週の急上昇」: YouTube Music の日本の急上昇(ここ数日で再生が伸びている曲)。
+ * 取った結果は 6 時間覚えておく(ホームを開くたびに通信しない)。
  * 表示するのは、まだ知らない曲だけ(ライブラリにある・お気に入り・No Good・最近試聴した曲は外す)
  */
 object ChartSongs {
@@ -21,8 +21,9 @@ object ChartSongs {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var running = false
     private const val KEEP_MS = 6 * 3600_000L
-    private const val KEY = "chart_songs"
-    private const val KEY_AT = "chart_songs_at"
+    // 急上昇に変えたので、前の週間ランキングの覚えは使わない
+    private const val KEY = "chart_trending"
+    private const val KEY_AT = "chart_trending_at"
 
     fun refresh(c: Context, force: Boolean = false) {
         val p = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -47,14 +48,15 @@ object ChartSongs {
         }
     }
 
-    /** ランキングのページから「曲」の一覧(トップ 100 ソング)を選んで、その曲を取る */
+    /**
+     * ランキングのページから「急上昇」(ここ数日で再生が伸びている曲)の一覧を選んで、その曲を取る。
+     * 無ければ週間の曲のランキング、それも無ければ最初の一覧
+     */
     private fun fetch(): List<Searcher.Result> {
         val lists = InnerTube.charts()
-        // 曲のランキングを選ぶ(ミュージックビデオ・急上昇・アーティストではないもの)。見つからなければ最初の一覧
-        val songs = lists.firstOrNull { l ->
-            val t = l.title.lowercase()
-            (t.contains("ソング") || t.contains("song")) && !t.contains("急上昇") && !t.contains("trending")
-        } ?: lists.firstOrNull() ?: return emptyList()
+        val trending = lists.firstOrNull { l -> l.title.lowercase().let { t -> t.contains("急上昇") || t.contains("trending") } }
+        val weekly = lists.firstOrNull { l -> l.title.lowercase().let { t -> t.contains("ソング") || t.contains("song") } }
+        val songs = trending ?: weekly ?: lists.firstOrNull() ?: return emptyList()
         return InnerTube.listTracks(songs).filter { it.videoId != null }.distinctBy { it.videoId }.take(100)
     }
 
