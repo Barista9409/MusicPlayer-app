@@ -24,20 +24,56 @@ object ChartSongs {
     // 急上昇に変えたので、前の週間ランキングの覚えは使わない
     private const val KEY = "chart_trending"
     private const val KEY_AT = "chart_trending_at"
+    private const val KEY_SRC = "chart_trending_src"
+    private const val KEY_SEEN = "chart_trending_seen"
+    /** どの一覧から出しているか(YouTube Music の一覧の名前。見出しに出す) */
+    val source = MutableStateFlow("")
+    /** 今ホームに出している曲(↻ を押すまで同じ並び) */
+    private var current: List<String> = emptyList()
+    /** ↻ で一度出した曲(次はまだ出していない曲から選ぶ) */
+    private val seen = LinkedHashSet<String>()
+    private var prefs: android.content.SharedPreferences? = null
+
+    // ───────── ジャンル(設定) ─────────
+
+    private const val KEY_GENRES = "trend_genres"
+
+    /** 設定で選んだジャンル(検索の「見つける」のジャンルの名前)。空 = 選ばない(急上昇) */
+    fun genres(c: Context): List<String> =
+        c.getSharedPreferences("settings", Context.MODE_PRIVATE).getString(KEY_GENRES, "").orEmpty()
+            .split("\n").filter { it.isNotBlank() }
+
+    /** ジャンルを変えたら、今の曲と「出した曲」を忘れて取り直す */
+    fun setGenres(c: Context, titles: List<String>) {
+        c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putString(KEY_GENRES, titles.joinToString("\n")).putString(KEY_SEEN, "").apply()
+        seen.clear(); current = emptyList()
+        refresh(c, force = true)
+    }
+
+    /** ホームの欄の見出し */
+    fun title(c: Context): String = genres(c).let { g -> if (g.isEmpty()) "今週の急上昇" else "話題の曲 · " + g.joinToString("・") }
 
     fun refresh(c: Context, force: Boolean = false) {
         val p = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        if (prefs == null) {
+            prefs = p
+            source.value = p.getString(KEY_SRC, "").orEmpty()
+            seen += p.getString(KEY_SEEN, "").orEmpty().split(",").filter { it.isNotBlank() }
+        }
         if (all.value.isEmpty()) all.value = read(p.getString(KEY, null))
+        val chosen = genres(c).mapNotNull { t -> Genres.load(c.getSharedPreferences("search", Context.MODE_PRIVATE)).firstOrNull { it.title == t } }
         if (running) return
         if (!force && all.value.isNotEmpty() && System.currentTimeMillis() - p.getLong(KEY_AT, 0) < KEEP_MS) return
         running = true
         loading.value = true
         scope.launch {
             try {
-                val songs = fetch()
+                val (title, songs) = if (chosen.isNotEmpty()) fetchGenres(chosen) else fetch()
                 if (songs.isNotEmpty()) {
                     all.value = songs
-                    p.edit().putString(KEY, save(songs)).putLong(KEY_AT, System.currentTimeMillis()).apply()
+                    source.value = title
+                    p.edit().putString(KEY, save(songs)).putLong(KEY_AT, System.currentTimeMillis()).putString(KEY_SRC, title).apply()
                 }
             } catch (e: Exception) {
                 android.util.Log.w("ChartSongs", "ランキングを取れませんでした", e)
@@ -49,18 +85,61 @@ object ChartSongs {
     }
 
     /**
+     * 選んだジャンルのプレイリスト(YouTube Music の「ジャンルとムード」、無ければ言葉で探したもの)から曲を集める。
+     * 1 つのジャンルにつき上の 2 つのプレイリストから。ジャンルが偏らないよう交互に並べ、日ごとに並びを変える
+     */
+    private fun fetchGenres(gs: List<Genres.Genre>): Pair<String, List<Searcher.Result>> {
+        val moods = runCatching { InnerTube.moods() }.getOrDefault(emptyList())
+        val perGenre = gs.map { g ->
+            runCatching { Genres.playlists(g, moods) }.getOrDefault(emptyList()).filter { it.isList }.take(2)
+                .flatMap { l -> runCatching { InnerTube.listTracks(l) }.getOrDefault(emptyList()).take(60) }
+                .filter { it.videoId != null }.distinctBy { it.videoId }
+                .shuffled(java.util.Random(java.time.LocalDate.now().toEpochDay() + g.title.hashCode()))
+        }
+        val mixed = mutableListOf<Searcher.Result>()
+        for (i in 0 until (perGenre.maxOfOrNull { it.size } ?: 0)) perGenre.forEach { l -> l.getOrNull(i)?.let { mixed += it } }
+        return gs.joinToString("・") { it.title } + " のプレイリスト" to mixed.distinctBy { it.videoId }.take(200)
+    }
+
+    /**
      * ランキングのページから「急上昇」(ここ数日で再生が伸びている曲)の一覧を選んで、その曲を取る。
      * 無ければ週間の曲のランキング、それも無ければ最初の一覧
      */
-    private fun fetch(): List<Searcher.Result> {
+    private fun fetch(): Pair<String, List<Searcher.Result>> {
         val lists = InnerTube.charts()
         val trending = lists.firstOrNull { l -> l.title.lowercase().let { t -> t.contains("急上昇") || t.contains("trending") } }
         val weekly = lists.firstOrNull { l -> l.title.lowercase().let { t -> t.contains("ソング") || t.contains("song") } }
-        val songs = trending ?: weekly ?: lists.firstOrNull() ?: return emptyList()
-        return InnerTube.listTracks(songs).filter { it.videoId != null }.distinctBy { it.videoId }.take(100)
+        val songs = trending ?: weekly ?: lists.firstOrNull() ?: return "" to emptyList()
+        return songs.title to InnerTube.listTracks(songs).filter { it.videoId != null }.distinctBy { it.videoId }.take(100)
     }
 
-    /** 表示する曲: まだ知らない曲だけ(順位順のまま) */
+    /**
+     * ホームに出す n 曲。↻ を押すまでは同じ曲(聴いた・No Good にした曲は抜ける)。
+     * 選ぶ時は、↻ で前に出した曲を避けて、まだ出していない曲から順位順に
+     */
+    fun pick(n: Int = 30): List<Searcher.Result> {
+        val ok = fresh()
+        val byId = ok.associateBy { it.videoId }
+        val kept = current.mapNotNull { byId[it] }
+        if (kept.size >= minOf(10, ok.size) && kept.isNotEmpty()) return kept
+        var unseen = ok.filter { it.videoId !in seen }
+        // 出していない曲が少なくなったら、ひと回りしたので最初から
+        if (unseen.size < minOf(n, ok.size)) { seen.clear(); unseen = ok }
+        val chosen = unseen.take(n)
+        current = chosen.mapNotNull { it.videoId }
+        return chosen
+    }
+
+    /** ↻: 今の曲は「出した」ことにして、次はまだ出していない曲に入れ替える(ランキングも取り直す) */
+    fun rotate(c: Context) {
+        seen += current
+        while (seen.size > 300) seen.remove(seen.first())
+        current = emptyList()
+        prefs?.edit()?.putString(KEY_SEEN, seen.joinToString(","))?.apply()
+        refresh(c, force = true)
+    }
+
+    /** 表示してよい曲: まだ知らない曲だけ(順位順のまま) */
     fun fresh(): List<Searcher.Result> {
         val owned = VideoAlias.ownedIds(Repository.tracks.value)
         val recentStreams = PlayLog.recent().filter { it.kind == PlayLog.Kind.STREAM }.map { it.key }.toSet()

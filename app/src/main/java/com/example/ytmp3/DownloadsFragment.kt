@@ -328,6 +328,23 @@ class DownloadsFragment : Fragment(R.layout.fragment_downloads) {
             val yt = !srcYt
             MixPrefs.setSource(if (!yt) true else srcMusic, yt); renderSettings()
         }
+        // ホームの「話題の曲」: ジャンルを選ぶとそのジャンルのプレイリストから、選ばなければ急上昇から
+        sub(box, "ホームの話題の曲")
+        val tg = ChartSongs.genres(requireContext())
+        row(box, R.drawable.ic_palette, "ジャンル",
+            if (tg.isEmpty()) "選んでいません · 日本の急上昇から出します" else tg.joinToString("・") + " · このジャンルのプレイリストから日替わりで") {
+            val all = Genres.load(requireContext().getSharedPreferences("search", android.content.Context.MODE_PRIVATE)).map { it.title }
+            val checked = BooleanArray(all.size) { all[it] in tg }
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("話題の曲のジャンル(いくつでも)")
+                .setMultiChoiceItems(all.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+                .setPositiveButton("決定") { _, _ ->
+                    ChartSongs.setGenres(requireContext(), all.filterIndexed { i, _ -> checked[i] }); renderSettings()
+                }
+                .setNeutralButton("選ばない(急上昇)") { _, _ -> ChartSongs.setGenres(requireContext(), emptyList()); renderSettings() }
+                .setNegativeButton("キャンセル", null)
+                .show()
+        }
         sub(box, "ラジオと No Good")
         row(box, R.drawable.ic_queue_music, "キューが終わったら似た曲を流す",
             if (ac) "似た曲を自動で続けます(プレイリストとリピート中は流しません)" else "オフ(キューの最後で止まります)", switch = ac) {

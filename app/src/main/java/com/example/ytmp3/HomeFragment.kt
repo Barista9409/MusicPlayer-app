@@ -360,13 +360,13 @@ class HomeFragment : Fragment(R.layout.fragment_home), androidx.media3.common.Pl
             "chart" to {
             // いま人気の曲: 日本の週間ランキングから、まだ知らない曲だけ(順位順)
             ChartSongs.refresh(requireContext())
-            val hits = ChartSongs.fresh().take(30)
+            val hits = ChartSongs.pick(30)
             if (hits.isNotEmpty()) {
-                header("今週の急上昇", "ここ数日で人気が伸びている曲(日本)から、まだ聴いていない曲", action = "▶ 全部試聴" to { main.player.playSearch(hits, 0) },
+                header(ChartSongs.title(requireContext()), ChartSongs.source.value.ifBlank { "YouTube Music のランキング" } + "から · ↻ で入れ替え", action = "▶ 全部試聴" to { main.player.playSearch(hits, 0) },
                     loading = ChartSongs.loading.value,
                     refresh = {
                         hScroll.remove("chart") // 取り直したら左端から
-                        ChartSongs.refresh(requireContext(), force = true)
+                        ChartSongs.rotate(requireContext())
                         render()
                     })
                 content.addView(songCarousel(hits, scrollKey = "chart", noGood = true))

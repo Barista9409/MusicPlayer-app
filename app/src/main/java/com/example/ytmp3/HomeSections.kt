@@ -15,7 +15,7 @@ object HomeSections {
         "mix" to "あなたのミックス",
         "stats" to "最近の記録",
         "discover" to "おすすめの曲",
-        "chart" to "今週の急上昇",
+        "chart" to "話題の曲(急上昇・ジャンル)",
         "new" to "ニューリリース",
         "related" to "おすすめのアーティスト",
         "buttons" to "すぐ再生(全曲シャッフルなど)",
