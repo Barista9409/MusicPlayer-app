@@ -740,6 +740,8 @@ class HomeFragment : Fragment(R.layout.fragment_home), androidx.media3.common.Pl
         titleRow.addView(TextView(requireContext()).apply {
             // 押せる見出しは「›」付き。タップで全部の一覧
             text = if (open != null) "$title ›" else title
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
             if (open != null) {
                 val tv = android.util.TypedValue()
@@ -749,7 +751,8 @@ class HomeFragment : Fragment(R.layout.fragment_home), androidx.media3.common.Pl
                 setOnClickListener { open() }
                 contentDescription = "$title の一覧を開く"
             }
-        })
+        // 長い見出し(選んだジャンルの名前など)は縮めて折り返し、右の更新ボタンを画面の外へ押し出さない。短い時は文字の幅のまま
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // 取り直し中: 更新ボタンの代わりにくるくる(切り替えに時間がかかっていると分かるように)
         if (refresh != null && loading) titleRow.addView(com.google.android.material.progressindicator.CircularProgressIndicator(requireContext()).apply {
             isIndeterminate = true
@@ -772,7 +775,7 @@ class HomeFragment : Fragment(R.layout.fragment_home), androidx.media3.common.Pl
                 refresh()
             }
         }, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt()).apply { marginStart = (4 * dp).toInt() })
-        texts.addView(titleRow)
+        texts.addView(titleRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         if (note != null) texts.addView(TextView(requireContext()).apply {
             text = if (refresh != null && loading) "更新中…(新しい候補を探しています)" else note
             if (noteTag != null) tag = noteTag
