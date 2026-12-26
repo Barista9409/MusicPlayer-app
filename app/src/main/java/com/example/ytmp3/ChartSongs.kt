@@ -29,7 +29,12 @@ object ChartSongs {
     /** どの一覧から出しているか(YouTube Music の一覧の名前。見出しに出す) */
     val source = MutableStateFlow("")
     /** 今ホームに出している曲(↻ を押すまで同じ並び) */
-    private var current: List<String> = emptyList()
+    @Volatile private var current: List<String> = emptyList()
+    /** 今の曲を取った時のジャンル(変わったら並びを選び直す) */
+    private var loadedFor: List<String>? = null
+    /** 取れなかった時は、少し待ってから取り直す(ホームを描くたびに通信し続けないように) */
+    @Volatile private var failedAt = 0L
+    private const val RETRY_MS = 60_000L
     /** ↻ で一度出した曲(次はまだ出していない曲から選ぶ) */
     private val seen = LinkedHashSet<String>()
     private var prefs: android.content.SharedPreferences? = null
@@ -46,7 +51,8 @@ object ChartSongs {
     /** ジャンルを変えたら、今の曲と「出した曲」を忘れて取り直す */
     fun setGenres(c: Context, titles: List<String>) {
         c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
-            .putString(KEY_GENRES, titles.joinToString("\n")).putString(KEY_SEEN, "").apply()
+            .putString(KEY_GENRES, titles.joinToString("\n")).putString(KEY_SEEN, "")
+            .putLong(KEY_AT, 0).apply() // 取り直しに失敗しても、前のジャンルの曲を 6 時間使い続けない
         seen.clear(); current = emptyList()
         refresh(c, force = true)
     }
@@ -62,26 +68,43 @@ object ChartSongs {
             seen += p.getString(KEY_SEEN, "").orEmpty().split(",").filter { it.isNotBlank() }
         }
         if (all.value.isEmpty()) all.value = read(p.getString(KEY, null))
-        val chosen = genres(c).mapNotNull { t -> Genres.load(c.getSharedPreferences("search", Context.MODE_PRIVATE)).firstOrNull { it.title == t } }
-        if (running) return
-        if (!force && all.value.isNotEmpty() && System.currentTimeMillis() - p.getLong(KEY_AT, 0) < KEEP_MS) return
-        running = true
+        val now = System.currentTimeMillis()
+        if (!force && all.value.isNotEmpty() && now - p.getLong(KEY_AT, 0) < KEEP_MS) return
+        if (!force && now - failedAt < RETRY_MS) return
+        // 取っている最中なら任せる(その間にジャンルが変わっていたら、取り終わった所で取り直す)
+        synchronized(this) { if (running) return; running = true }
         loading.value = true
+        val app = c.applicationContext
         scope.launch {
-            try {
-                val (title, songs) = if (chosen.isNotEmpty()) fetchGenres(chosen) else fetch()
-                if (songs.isNotEmpty()) {
-                    all.value = songs
-                    source.value = title
-                    p.edit().putString(KEY, save(songs)).putLong(KEY_AT, System.currentTimeMillis()).putString(KEY_SRC, title).apply()
+            do {
+                val want = genres(app)
+                try {
+                    val known = Genres.load(app.getSharedPreferences("search", Context.MODE_PRIVATE))
+                    val chosen = want.mapNotNull { t -> known.firstOrNull { it.title == t } }
+                    val (title, songs) = if (chosen.isNotEmpty()) fetchGenres(chosen) else fetch()
+                    failedAt = if (songs.isEmpty()) System.currentTimeMillis() else 0L
+                    // 取っている間にジャンルが変わっていたら、この結果は使わない
+                    if (songs.isNotEmpty() && genres(app) == want) {
+                        if (loadedFor != want) { current = emptyList(); loadedFor = want }
+                        source.value = title
+                        all.value = songs
+                        p.edit().putString(KEY, save(songs)).putLong(KEY_AT, System.currentTimeMillis()).putString(KEY_SRC, title).apply()
+                    }
+                } catch (e: Exception) {
+                    failedAt = System.currentTimeMillis()
+                    android.util.Log.w("ChartSongs", "ランキングを取れませんでした", e)
                 }
-            } catch (e: Exception) {
-                android.util.Log.w("ChartSongs", "ランキングを取れませんでした", e)
-            } finally {
-                running = false
-                loading.value = false
-            }
+            } while (!finish(app, want))
+            loading.value = false
         }
+    }
+
+    /** 取り終わり。取っている間にジャンルが変わっていたら false(もう一度取る) */
+    @Synchronized
+    private fun finish(c: Context, want: List<String>): Boolean {
+        if (genres(c) != want) return false
+        running = false
+        return true
     }
 
     /**
