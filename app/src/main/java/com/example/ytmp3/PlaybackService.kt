@@ -15,6 +15,8 @@ import androidx.media3.session.MediaLibraryService
 @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
+    /** 設定「ほかのアプリが音を使っても止めない」 */
+    private var keepPlaying: KeepPlaying.Link? = null
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     /** アラーム開始前のメディア音量(止めたら戻す) */
@@ -111,6 +113,7 @@ class PlaybackService : MediaLibraryService() {
                     .build()
             )
             .build()
+        keepPlaying = KeepPlaying.attach(this, player)
         // 音が途切れた原因を探すための記録: 通知などで一時停止した時、音の処理が間に合わなかった時
         player.addListener(object : Player.Listener {
             private var pausedAt = 0L
@@ -1013,6 +1016,7 @@ class PlaybackService : MediaLibraryService() {
     private fun stopAlarm() {
         ringing.value = null
         handler.removeCallbacksAndMessages(null)
+        keepPlaying?.forgetCall()
         session?.player?.let {
             it.pause(); it.volume = 1f
             if (savedRepeat >= 0) { it.repeatMode = savedRepeat; it.shuffleModeEnabled = savedShuffle; savedRepeat = -1 }
@@ -1118,6 +1122,8 @@ class PlaybackService : MediaLibraryService() {
         serviceScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         VolumeLeveler.release()
         SoundSettings.release()
+        keepPlaying?.release()
+        keepPlaying = null
         session?.player?.let { SleepTimer.detach(it) }
         if (ringing.value != null) stopAlarm()
         session?.player?.let { saveQueue(it) }

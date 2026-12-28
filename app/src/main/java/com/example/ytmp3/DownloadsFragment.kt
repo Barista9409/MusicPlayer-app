@@ -268,6 +268,14 @@ class DownloadsFragment : Fragment(R.layout.fragment_downloads) {
             BackgroundPlay.setOn(requireContext(), !bg)
             renderSettings()
         }
+        if (KeepPlaying.supported) {
+            val keep = KeepPlaying.isOn(requireContext())
+            row(box, R.drawable.ic_play, "ほかのアプリが音を使っても止めない",
+                if (keep) "ゲームや動画を開いても流れ続けます(音が重なります)。着信・通話中は止まります"
+                else "オフ(ゲームや動画などが音を使うと止まります)", switch = keep) {
+                KeepPlaying.setOn(requireContext(), !keep); renderSettings()
+            }
+        }
         val bt = BluetoothAutoPlay.isOn(requireContext())
         val btOk = BluetoothAutoPlay.hasPermission(requireContext())
         row(box, R.drawable.ic_play, "Bluetooth 接続時に自動再生",
