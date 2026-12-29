@@ -220,7 +220,7 @@ object InnerTube {
         if (!::appCtx.isInitialized) return null
         val f = java.io.File(appCtx.noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
         if (!f.exists()) return null
-        val stamp = "${f.length()}:${f.lastModified()}"
+        val stamp = "${f.length()}:${f.lastModified()}:2" // 最後の数字: 選び方を変えたら上げる(前の覚えを使わない)
         val p = prefs()
         if (p.getString("streamStamp", null) == stamp) {
             p.getString("streamClients", null)?.let { j ->
@@ -238,7 +238,8 @@ object InnerTube {
         fun tuple(name: String) = Regex("$name\\s*=\\s*\\(([^)]*)\\)").find(video)?.groupValues?.get(1)
             ?.let { Regex("'([a-z_]+)'").findAll(it).map { m -> m.groupValues[1] }.toList() }.orEmpty()
         val order = (tuple("_DEFAULT_JSLESS_CLIENTS") + tuple("_DEFAULT_CLIENTS") +
-            listOf("android_sdkless", "android_vr", "ios")).distinct()
+            // ios_producer: yt-dlp の標準には入っていないが、暗号解読も合言葉も要らない。標準の方法が断られた時の次の手
+            listOf("ios_producer", "android_sdkless", "android_vr", "ios")).distinct()
 
         val out = mutableListOf<StreamClient>()
         for (key in order) {

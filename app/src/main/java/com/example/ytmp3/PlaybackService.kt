@@ -85,7 +85,9 @@ class PlaybackService : MediaLibraryService() {
                 val vid = if (Searcher.isUnplayable(orig)) AltSources.knownAlt(orig) ?: orig else orig
                 val real = try { Searcher.resolveBlocking(vid) } catch (e: Exception) {
                     // 聴けない曲は取り直しても無駄なので、記録も 1 回だけ(下の「取り直さない」決まりと組み合わせ)
-                    if (e !is Searcher.Unplayable) ErrorLog.add("URL取得", "再生 URL を取得できない ($vid)", e)
+                    // 曲を飛ばして取りやめただけの時は、失敗ではないので記録しない
+                    val stopped = e is InterruptedException || e is java.util.concurrent.CancellationException
+                    if (e !is Searcher.Unplayable && !stopped) ErrorLog.add("URL取得", "再生 URL を取得できない ($vid)", e)
                     throw java.io.IOException("再生URLを取得できません: ${e.message}", e)
                 }
                 spec.withUri(android.net.Uri.parse(real))

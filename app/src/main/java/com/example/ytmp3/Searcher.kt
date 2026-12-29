@@ -194,6 +194,17 @@ object Searcher {
         }
     }
 
+    /** 今流す曲のための取得。新しい 2 曲(今の曲と、その次)だけ残す */
+    private val urgent = NewestOnly<String>(2)
+
+    /**
+     * 曲を次々に飛ばした時、前の曲の取得を取りやめる。
+     * 残しておくと yt-dlp が何本も同時に動き、今流したい曲の取得まで遅くなる
+     */
+    private fun keepNewest(vid: String) {
+        urgent.push(vid).forEach { old -> streams.remove(old)?.cancel() }
+    }
+
     @Synchronized
     private fun deferredFor(vid: String, url: String, priority: Boolean): kotlinx.coroutines.Deferred<String> {
         urlCache[vid]?.takeIf { notExpired(it) }?.let {
@@ -205,6 +216,7 @@ object Searcher {
         unplayable[vid]?.let { why ->
             return kotlinx.coroutines.CompletableDeferred<String>().apply { completeExceptionally(Unplayable(why)) }
         }
+        if (priority) keepNewest(vid)
         streams[vid]?.takeIf { it.isActive }?.let { old ->
             // 先読みが空き待ちのまま(まだ取り始めていない)なら、待たずに今すぐ取り始める(再生の番が来た曲を後回しにしない)
             if (priority && vid in waitingSlot) old.cancel() else return old
