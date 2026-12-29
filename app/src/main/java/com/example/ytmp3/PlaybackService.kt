@@ -113,7 +113,10 @@ class PlaybackService : MediaLibraryService() {
                     .build()
             )
             .build()
-        keepPlaying = KeepPlaying.attach(this, player)
+        keepPlaying = KeepPlaying.attach(this, player) {
+            // 待つのをやめた: ふつうの一時停止の扱いに戻す
+            session?.let { onUpdateNotification(it, it.player.playWhenReady) }
+        }
         // 音が途切れた原因を探すための記録: 通知などで一時停止した時、音の処理が間に合わなかった時
         player.addListener(object : Player.Listener {
             private var pausedAt = 0L
@@ -511,6 +514,14 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
+    /**
+     * 通話が終わるのを待つ間は、一時停止中でも「再生中」の扱い(フォアグラウンド)のままにする。
+     * 外すと、長い通話の間に Android に止められて、終わっても再開できないことがある
+     */
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        super.onUpdateNotification(session, startInForegroundRequired || keepPlaying?.waitingCall == true)
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
         // 設定「アプリを終了しても再生を続ける」がオフなら、止めて終わる(アラームが鳴っている時は除く)
@@ -519,7 +530,9 @@ class PlaybackService : MediaLibraryService() {
             stopSelf()
             return
         }
-        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
+        // 通話が終わるのを待っている時は、再生中と同じに扱う
+        val waiting = keepPlaying?.waitingCall == true && BackgroundPlay.isOn(this)
+        if (p == null || !(p.playWhenReady || waiting) || p.mediaItemCount == 0) stopSelf()
     }
 
     @Volatile private var appending = false
