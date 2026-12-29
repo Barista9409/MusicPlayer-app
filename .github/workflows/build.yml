@@ -105,8 +105,9 @@ jobs:
             echo "Release $TAG already exists"; exit 0
           fi
           # 変更点(assets/changelog.txt のこの版の箇条書き)をリリースの説明に
-          # 安定版(x.y.0)は、前の安定版から後の開発版の変更点もまとめて載せる(安定版だけ受け取る人にも何が変わったか分かるように)
-          if echo "$V" | grep -qE '^[0-9]+\.[0-9]+\.0$'; then
+          # 安定版(x.y.0)で変更内容が書かれていない(🎉 の 1 行だけの)時は、前の安定版から後の開発版の変更点をまとめて載せる
+          OWN=$(awk -v v="## ${V}" '$0==v{f=1;next} /^## /{f=0} f && /^- /{n++} END{print n+0}' app/src/main/assets/changelog.txt)
+          if echo "$V" | grep -qE '^[0-9]+\.[0-9]+\.0$' && [ "$OWN" -lt 2 ]; then
             NOTES=$(awk -v v="## ${V}" '$0==v{f=1;next} f && /^## [0-9]+\.[0-9]+\.0$/{exit} f && /^- /{print}' app/src/main/assets/changelog.txt | sed 's/^- /・/')
           else
             NOTES=$(awk -v v="## ${V}" '$0==v{f=1;next} /^## /{f=0} f' app/src/main/assets/changelog.txt | sed 's/^- /・/')

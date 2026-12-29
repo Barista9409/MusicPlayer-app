@@ -28,7 +28,7 @@ object Changelog {
         if (last == null || last == now) return emptyList()
         val list = all(c)
         val idx = list.indexOfFirst { it.first == last }
-        return if (idx < 0) list.take(1) else list.take(idx)
+        return if (idx < 0) list.take(1) else collapse(list.take(idx))
     }
 
     /**
@@ -40,9 +40,19 @@ object Changelog {
         if (idx < 0) return list.take(1)
         val from = c.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("changelog_from", null)
         val end = if (version == AppUpdater.currentName(c)) list.indexOfFirst { it.first == from }.takeIf { it > idx } else null
-        // 安定版(x.y.0)は、前の安定版より後の開発版の変更点もまとめて(安定版の行は「安定版をお届けします」だけのため)
+        // 昔の安定版(x.y.0)は「安定版をお届けします」だけなので、前の安定版より後の開発版の変更点もまとめて出す
         val stableEnd = if (isStable(version)) (idx + 1 until list.size).firstOrNull { isStable(list[it].first) } ?: list.size else null
-        return list.subList(idx, maxOf(end ?: idx + 1, stableEnd ?: 0))
+        return collapse(list.subList(idx, maxOf(end ?: idx + 1, stableEnd ?: 0)))
+    }
+
+    /**
+     * 変更内容を自分で書いてある安定版(2 行以上)は、その元になった開発版の分を省く(同じ内容が二重に出ないように)
+     */
+    internal fun collapse(items: List<Pair<String, List<String>>>): List<Pair<String, List<String>>> {
+        var written = false
+        return items.filter { (v, lines) ->
+            if (isStable(v)) { written = lines.size >= 2; true } else !written
+        }
     }
 
     /** x.y.0 の形 = 安定版 */
