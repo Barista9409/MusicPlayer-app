@@ -1,7 +1,7 @@
 import java.util.Properties
 
 // NewPipe Extractor の版(毎日の自動チェックで新しい版が出たら、ここが書き換わる)
-val newpipeVersion = "v0.27.2"
+val newpipeVersion = "v0.27.3"
 
 plugins {
     id("com.android.application")
@@ -22,8 +22,8 @@ android {
         applicationId = "com.example.ytmp3"
         minSdk = 29
         targetSdk = 34
-        versionCode = 370
-        versionName = "10.72.0"
+        versionCode = 371
+        versionName = "10.72.1"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
