@@ -595,7 +595,10 @@ object InnerTube {
         // アーティスト名のリンク(2 列目以降)から、アーティストの ID(同じ名前の別の人と見分けるため)
         val artistIds = (1 until cols.length()).flatMap { channelIdsIn(colRuns(it)) }.distinct()
         return Searcher.Result(kind, id, url, title, artist, parseDuration(time), thumb, viewPart?.let { parseCount(it) } ?: 0L, released,
-            restricted = restricted, artistIds = artistIds)
+            restricted = restricted, artistIds = artistIds,
+            album = (1 until cols.length()).firstNotNullOfOrNull { i ->
+                albumOf(colRuns(i)?.let { JSONObject().put("runs", it) }).ifBlank { null }
+            }.orEmpty())
     }
 
     // ───────── アルバム・プレイリストの曲 ─────────
@@ -750,7 +753,8 @@ object InnerTube {
             ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
         return Searcher.Result(Searcher.Kind.SONG, id, "https://music.youtube.com/watch?v=$id", title, artist,
             parseDuration(textOf(v.optJSONObject("lengthText"))), thumb, album = albumOf(v.optJSONObject("longBylineText")),
-            videoType = findString(v.optJSONObject("navigationEndpoint"), "musicVideoType").orEmpty())
+            videoType = findString(v.optJSONObject("navigationEndpoint"), "musicVideoType").orEmpty(),
+            artistIds = channelIdsIn(v.optJSONObject("longBylineText")?.optJSONArray("runs")))
     }
 
     /** 「アーティスト • アルバム • 年」のうち、アルバムのページへのリンクになっている部分 */
@@ -771,6 +775,27 @@ object InnerTube {
         val items = mutableListOf<JSONObject>()
         collect(res, "playlistPanelVideoRenderer", items)
         return items.firstOrNull { it.optString("videoId") == videoId }?.let { panelItem(it) }
+    }
+
+    /**
+     * アルバム名と、その曲そのものの情報か(false = 対になる曲から借りた)。無ければ空。通信に失敗したら例外。
+     * 動画(MV)にはアルバム名が付いていないので、同じアーティストの同じ題名の「曲」を探して、そのアルバム名を使う
+     */
+    fun albumFor(videoId: String): Pair<String, Boolean> {
+        val me = songInfo(videoId) ?: return "" to true
+        if (me.album.isNotBlank()) return me.album to true
+        if (!isVideo(me) || me.artist.isBlank()) return "" to true
+        val songs = searchMusic("${me.title} ${me.artist}", Searcher.Section.SONGS, null).results
+        return songs.firstOrNull { sameSong(me, it) && it.album.isNotBlank() }?.album.orEmpty() to false
+    }
+
+    /** 題名が同じで、アーティストも同じか(ID が分かれば ID で。「リック・アストリー」と「Rick Astley」のような違いがあるため) */
+    internal fun sameSong(a: Searcher.Result, b: Searcher.Result): Boolean {
+        val t = LibraryMatch.titleKey(a.title)
+        if (t.isBlank() || t != LibraryMatch.titleKey(b.title)) return false
+        if (a.artistIds.isNotEmpty() && b.artistIds.isNotEmpty()) return a.artistIds.any { it in b.artistIds }
+        val k = LibraryMatch.artistKey(a.artist)
+        return k.isNotEmpty() && k == LibraryMatch.artistKey(b.artist)
     }
 
     // ───────── 動画(MV)を探す ─────────
