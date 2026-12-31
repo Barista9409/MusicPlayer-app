@@ -927,6 +927,12 @@ class NowPlayingActivity : AppCompatActivity(), Player.Listener {
             visibility = if (p == null) View.GONE else View.VISIBLE
         }
         artist.text = item.mediaMetadata.artist ?: ""
+        // 全画面の左上にも同じものを(アルバムは showAlbum で)
+        findViewById<TextView>(R.id.fsTitle).text = title.text
+        findViewById<TextView>(R.id.fsArtist).apply {
+            text = artist.text
+            visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+        }
         showAlbum(item)
         if (artFor != item.mediaId) {
             artFor = item.mediaId
@@ -1030,6 +1036,7 @@ class NowPlayingActivity : AppCompatActivity(), Player.Listener {
         albumShown = name
         album.text = if (name.isEmpty()) "" else "💿 $name"
         album.visibility = if (name.isEmpty()) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.fsAlbum).apply { text = album.text; visibility = album.visibility }
         if (known.isNotEmpty() || vid == null || albumAsked.containsKey(vid)) return
         albumAsked[vid] = ""
         val mediaId = item.mediaId
@@ -1153,13 +1160,14 @@ class NowPlayingActivity : AppCompatActivity(), Player.Listener {
         }
         findViewById<View>(R.id.npFullscreen).setOnClickListener { setFixed(true) }
         findViewById<View>(R.id.fsExit).setOnClickListener { setFixed(false) }
-        // 全画面: 操作パネル(再生ボタンなど)が出ている間だけ、その下に ♡ / 👎 を出す。押した時の動きは再生中画面のボタンと同じ
+        // 全画面: 操作パネル(再生ボタンなど)が出ている間だけ、左上に曲名など、再生ボタンの下に ♡ / 👎 を出す。押した時の動きは再生中画面のボタンと同じ
         findViewById<View>(R.id.fsLike).setOnClickListener { findViewById<View>(R.id.likeBtn).performClick() }
         findViewById<View>(R.id.fsNoGood).setOnClickListener { findViewById<View>(R.id.noGoodBtn).performClick() }
         fsVideo.setControllerVisibilityListener(androidx.media3.ui.PlayerView.ControllerVisibilityListener { v ->
             val item = controller?.currentMediaItem
             findViewById<View>(R.id.fsActions).visibility =
                 if (v == View.VISIBLE && item != null && Liked.vidOf(item) != null) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.fsInfo).visibility = if (v == View.VISIBLE && item != null) View.VISIBLE else View.GONE
         })
         // 映像のタップはジャケットと同じ(一時停止 / 再生)
         npVideo.setOnClickListener { art.performClick() }
