@@ -1041,21 +1041,12 @@ class NowPlayingActivity : AppCompatActivity(), Player.Listener {
         albumAsked[vid] = ""
         val mediaId = item.mediaId
         lifecycleScope.launch {
-            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { InnerTube.albumFor(vid) }.getOrNull()
-            }
-            if (res == null) {
-                // 通信に失敗しただけ: 少し待って、まだこの曲なら調べ直す
-                kotlinx.coroutines.delay(20_000)
-                albumAsked.remove(vid)
-                controller?.currentMediaItem?.takeIf { it.mediaId == mediaId }?.let { showAlbum(it) }
-                return@launch
-            }
-            val found = res.first.trim()
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { InnerTube.songInfo(vid)?.album }.getOrNull()
+            }?.trim().orEmpty()
             if (found.isEmpty()) return@launch
             albumAsked[vid] = found
-            // 対になる曲から借りたアルバム名(動画)は、表示だけ。ライブラリの記録は変えない
-            if (res.second) t?.let { tr -> Repository.track(tr.id)?.takeIf { it.album.isBlank() }?.let { Repository.updateTracks(listOf(it.copy(album = found))) } }
+            t?.let { tr -> Repository.track(tr.id)?.takeIf { it.album.isBlank() }?.let { Repository.updateTracks(listOf(it.copy(album = found))) } }
             if (controller?.currentMediaItem?.mediaId == mediaId) controller?.currentMediaItem?.let { showAlbum(it) }
         }
     }
